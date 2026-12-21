@@ -1,0 +1,94 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.tox/
+.nox/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Generated reel output and local caches
+/output/
+/history/
+/cache/
+/tmp/
+/temp/
+/logs/
+/generated/
+/reel.json
+/reel.*.json
+*.mp4
+*.mov
+*.webm
+*.avi
+*.mkv
+*.part
+*.partial
+
+# Personal assets
+/assets/me/*
+!/assets/me/.gitkeep
+/assets/ref.png
+/assets/voice/*
+!/assets/voice/.gitkeep
+/assets/music/*
+!/assets/music/.gitkeep
+
+# Environment and credentials
+!.env.example
+*.pem
+*.key
+secrets.json
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+*.bak
+*.swp
+
+# IDE
+.idea/
+
+# Operating system
+.DS_Store
+Thumbs.db
+desktop.ini
+
+config.bat
+node_modules
+
+# Additional local-only data and secrets
+/assets/me-input/
+/assets/sfx/*
+!/assets/sfx/.gitkeep
+.env
+.env.*
+!.env.example
+.vscode/
+*.zip
+
+# Local diagnostic blueprint
+/diagnostic.reel.json
+
+# Private local studio data (never committed)
+/local-private/
+/.reela-data/
+/assets/manifest.local.json

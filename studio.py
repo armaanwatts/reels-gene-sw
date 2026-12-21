@@ -1,0 +1,253 @@
+"""Private, single-user Reela dashboard. It binds only to the loopback interface."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import uuid
+from collections import deque
+from pathlib import Path
+
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from PIL import Image
+from pydantic import BaseModel, Field, ValidationError
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from reela.schemas import VoiceDocument
+
+SOURCE = Path(__file__).resolve().parent
+POSES = ('portrait', 'standing', 'standing-casual', 'standing-confident', 'arms-crossed', 'sitting', 'sitting-on-chair', 'sitting-on-floor', 'coding-laptop', 'working-desktop', 'holding-laptop', 'holding-phone', 'thinking', 'confused', 'shocked', 'frustrated', 'facepalm', 'laughing', 'smiling', 'celebrating', 'pointing-left', 'pointing-right', 'pointing-up', 'explaining', 'presenting', 'walking', 'sleeping', 'tired', 'drinking-coffee', 'shrugging')
+MAX_AUDIO = 30 * 1024**2
+MAX_PNG = 12 * 1024**2
+
+class ScriptInput(BaseModel):
+    title: str = Field(min_length=1, max_length=150)
+    text: str = Field(min_length=1, max_length=8000)
+    seed: int = Field(default=42, ge=0, le=2**31-1)
+    profile: str = 'personal_branding'
+
+class JobInput(BaseModel):
+    mode: str
+    approximate: bool = False
+
+class Studio:
+    def __init__(self, data: Path):
+        self.root = data.resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+        for name in ('me','voice','music','sfx'):
+            (self.root/'assets'/name).mkdir(parents=True, exist_ok=True)
+        for name in ('background','stickers','memes','fonts'):
+            target = self.root/'assets'/name
+            if not target.exists():
+                target.symlink_to(SOURCE/'assets'/name, target_is_directory=True)
+        for name in ('config.json','typography.json'):
+            target = self.root/name
+            if not target.exists():
+                shutil.copy2(SOURCE/name, target)
+        (self.root/'output').mkdir(exist_ok=True)
+        (self.root/'backups').mkdir(exist_ok=True)
+        self.lock = threading.RLock()
+        self.log = deque(maxlen=100)
+        self.job = {'status':'idle','mode':None,'message':'Ready when you are.'}
+        self.refresh_manifest()
+
+    def command(self, *args: str) -> list[str]:
+        return [sys.executable, '-u', str(SOURCE/'main.py'), *args]
+
+    def refresh_manifest(self):
+        subprocess.run([sys.executable, str(SOURCE/'scripts/build_manifest.py'), '--root', str(self.root)], check=True, capture_output=True, text=True)
+
+    def check_idle(self):
+        if self.job['status'] == 'running':
+            raise HTTPException(409, 'A job is running. Wait for it to finish before changing inputs.')
+
+    def backup(self, path: Path):
+        if path.exists():
+            shutil.copy2(path, self.root/'backups'/f'{uuid.uuid4().hex}-{path.name}')
+
+    def replace(self, temporary: Path, target: Path):
+        self.backup(target)
+        os.replace(temporary, target)
+        self.invalidate()
+
+    def invalidate(self):
+        plan = self.root/'reel.json'
+        if plan.exists():
+            self.backup(plan)
+            plan.unlink()
+        for name in ('preview.mp4','reel.mp4'):
+            path = self.root/'output'/name
+            if path.exists():
+                self.backup(path)
+                path.unlink()
+
+    def state(self):
+        with self.lock:
+            voice = self.root/'assets/voice/voice.json'
+            script = json.loads(voice.read_text()) if voice.is_file() else None
+            plan = self.root/'reel.json'
+            plan_info = None
+            if plan.is_file():
+                bp = json.loads(plan.read_text())
+                plan_info = {'scenes': len(bp['scenes']), 'duration':bp['video']['duration'], 'alignment':bp.get('alignment',{}).get('mode','unknown'), 'seed':bp.get('seed')}
+            audio = self.root/'assets/voice/voice.mp3'
+            return {'job': dict(self.job), 'logs':list(self.log), 'poses':[p for p in POSES if (self.root/'assets/me'/f'{p}.png').exists()], 'audio': audio.is_file(), 'script':script, 'plan':plan_info, 'preview':(self.root/'output/preview.mp4').is_file(), 'render':(self.root/'output/reel.mp4').is_file(), 'ffmpeg':bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))}
+
+    def start_job(self, data: JobInput):
+        with self.lock:
+            self.check_idle()
+            if data.mode not in ('plan','preview','render'):
+                raise HTTPException(400,'Unknown job type.')
+            state = self.state()
+            if not state['ffmpeg']:
+                raise HTTPException(400,'Install FFmpeg and FFprobe first.')
+            if data.mode == 'plan':
+                if not state['poses'] or not state['audio'] or not state['script']:
+                    raise HTTPException(400,'Upload a character, narration and save your matching script first.')
+                self.invalidate()
+                steps = [self.command('--plan-only', '--approximate-timing' if data.approximate else '--strict-alignment', '--encoder','cpu','--no-music','--no-sfx'), self.command('--validate-reel')]
+            else:
+                if not state['plan']:
+                    raise HTTPException(400,'Create a valid plan first.')
+                args = ['--render-only','--encoder','cpu','--no-music','--no-sfx','--output','output/preview.mp4' if data.mode=='preview' else 'output/reel.mp4']
+                if data.mode == 'preview': args.append('--preview')
+                steps = [self.command('--validate-reel'), self.command(*args)]
+            self.log.clear()
+            self.job = {'status':'running','mode':data.mode,'message':f'{data.mode.capitalize()} in progress.'}
+            threading.Thread(target=self.run_job, args=(data.mode, steps), daemon=True).start()
+            return {'started': True}
+
+    def run_job(self, mode, steps):
+        try:
+            env = {**os.environ, 'REELA_PROJECT_ROOT':str(self.root), 'HF_HOME':str(self.root/'cache/models'), 'PYTHONUNBUFFERED':'1'}
+            for command in steps:
+                with subprocess.Popen(command, cwd=self.root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace') as process:
+                    assert process.stdout is not None
+                    for line in process.stdout:
+                        with self.lock: self.log.append(line.rstrip()[:2000])
+                    code=process.wait()
+                    if code: raise RuntimeError(f'Engine returned exit code {code}. See log for details.')
+            with self.lock: self.job={'status':'done','mode':mode,'message':f'{mode.capitalize()} finished.'}
+        except Exception as exc:
+            with self.lock:
+                if mode=='plan': self.invalidate()
+                self.job={'status':'error','mode':mode,'message':str(exc)}
+
+async def receive(upload: UploadFile, target: Path, max_bytes: int):
+    count=0
+    try:
+        with target.open('wb') as stream:
+            while chunk := await upload.read(1024*1024):
+                count+=len(chunk)
+                if count>max_bytes: raise HTTPException(413,'File exceeds upload size limit.')
+                stream.write(chunk)
+        if not count: raise HTTPException(400,'Empty file.')
+    finally:
+        await upload.close()
+
+
+def create_app(data_dir: Path | None = None, *, testing: bool = False):
+    studio = Studio(data_dir or Path(os.environ.get('REELA_DATA_DIR', SOURCE/'.reela-data')))
+    app = FastAPI(title='Reels by Armaan', docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.studio=studio
+    app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost']+(['testserver'] if testing else []))
+
+    @app.middleware('http')
+    async def private_requests(request: Request, call_next):
+        if request.method not in ('GET','HEAD','OPTIONS') and request.headers.get('X-Reela-Request') != '1':
+            return JSONResponse({'detail':'Use the local dashboard to modify data.'}, status_code=403)
+        size=request.headers.get('content-length')
+        if size:
+            try:
+                if int(size)>MAX_AUDIO+1024**2: return JSONResponse({'detail':'Upload is too large.'},status_code=413)
+            except ValueError: return JSONResponse({'detail':'Invalid request length.'},status_code=400)
+        response=await call_next(request)
+        response.headers['Cache-Control']='no-store'
+        response.headers['X-Content-Type-Options']='nosniff'
+        response.headers['X-Frame-Options']='DENY'
+        return response
+
+    @app.get('/')
+    def index(): return FileResponse(SOURCE/'dashboard/index.html')
+    @app.get('/style.css')
+    def style(): return FileResponse(SOURCE/'dashboard/style.css',media_type='text/css')
+    @app.get('/app.js')
+    def script(): return FileResponse(SOURCE/'dashboard/app.js',media_type='text/javascript')
+    @app.get('/api/state')
+    def state(): return studio.state()
+
+    @app.post('/api/character/{pose}')
+    async def character(pose: str, upload: UploadFile=File(...)):
+        if pose not in POSES: raise HTTPException(400,'Unknown character pose.')
+        temporary=studio.root/'assets/me'/f'.{uuid.uuid4().hex}.tmp'
+        try:
+            await receive(upload,temporary,MAX_PNG)
+            try:
+                with Image.open(temporary) as im:
+                    if im.format!='PNG' or im.width*im.height>16_000_000 or 'A' not in im.getbands(): raise ValueError('Use a transparent RGBA PNG, no larger than 16 megapixels.')
+                    lo,hi=im.getchannel('A').getextrema()
+                    if lo==255 or hi==0: raise ValueError('A visible character and a transparent background are required.')
+                    im.load()
+            except (ValueError,OSError,Image.DecompressionBombError) as exc: raise HTTPException(400,str(exc)) from exc
+            with studio.lock:
+                studio.check_idle(); studio.replace(temporary,studio.root/'assets/me'/f'{pose}.png'); studio.refresh_manifest()
+            return {'saved':pose}
+        finally: temporary.unlink(missing_ok=True)
+
+    @app.post('/api/audio')
+    async def audio(upload: UploadFile=File(...)):
+        temporary=studio.root/'assets/voice'/f'.{uuid.uuid4().hex}.mp3'
+        try:
+            await receive(upload,temporary,MAX_AUDIO)
+            ffprobe=shutil.which('ffprobe')
+            if not ffprobe: raise HTTPException(400,'FFprobe must be installed.')
+            try:
+                probe=subprocess.run([ffprobe,'-v','error','-show_entries','format=duration,format_name:stream=codec_type,codec_name','-of','json',str(temporary)],capture_output=True,text=True,check=True,timeout=15)
+                info=json.loads(probe.stdout)
+                duration=float(info['format']['duration'])
+                if info['format']['format_name']!='mp3' or not any(x['codec_type']=='audio' and x['codec_name']=='mp3' for x in info['streams']) or not 0<duration<=180: raise ValueError
+            except (subprocess.SubprocessError,ValueError,KeyError) as exc: raise HTTPException(400,'Upload a valid MP3 narration of up to 3 minutes.') from exc
+            with studio.lock:
+                studio.check_idle(); studio.replace(temporary,studio.root/'assets/voice/voice.mp3')
+            return {'duration':duration}
+        finally: temporary.unlink(missing_ok=True)
+
+    @app.post('/api/script')
+    def save_script(data: ScriptInput):
+        lines=[line.strip() for line in data.text.splitlines() if line.strip()]
+        if not lines or len(lines)>120: raise HTTPException(400,'Enter 1–120 lines, one spoken beat per line.')
+        try: doc=VoiceDocument.model_validate({'title':data.title.strip(),'sentences':[{'text':line} for line in lines],'seed':data.seed,'profile':data.profile})
+        except ValidationError as exc: raise HTTPException(400,'Script or profile is invalid.') from exc
+        with studio.lock:
+            studio.check_idle()
+            target=studio.root/'assets/voice/voice.json'
+            temp=target.with_suffix('.tmp')
+            temp.write_text(doc.model_dump_json(exclude_none=True,indent=2),encoding='utf-8')
+            studio.replace(temp,target)
+        return {'saved':len(lines)}
+
+    @app.post('/api/job')
+    def job(data: JobInput): return studio.start_job(data)
+
+    @app.get('/api/character/{pose}')
+    def character_preview(pose:str):
+        if pose not in POSES: raise HTTPException(404)
+        p=studio.root/'assets/me'/f'{pose}.png'
+        if not p.is_file(): raise HTTPException(404)
+        return FileResponse(p,media_type='image/png')
+
+    @app.get('/api/output/{kind}')
+    def output(kind:str):
+        names={'preview':'output/preview.mp4','render':'output/reel.mp4','plan':'reel.json'}
+        if kind not in names: raise HTTPException(404)
+        p=studio.root/names[kind]
+        if not p.is_file(): raise HTTPException(404,'Output not generated yet.')
+        return FileResponse(p,media_type='application/json' if kind=='plan' else 'video/mp4',filename=p.name,content_disposition_type='inline')
+    return app
+
+if __name__=='__main__':
+    import uvicorn
+    uvicorn.run(create_app(), host='127.0.0.1',port=8765,log_level='warning')
