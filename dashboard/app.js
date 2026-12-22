@@ -25,7 +25,7 @@ for(const [id,mode] of [['planButton','plan'],['previewButton','preview'],['rend
 $('autoVideo').onclick=()=>action(async()=>{
  const text=$('script').value.trim();
  if(!text)throw new Error('Enter your script first.');
- await api('/api/automatic',{text,title:$('title').value.trim()||'My reel',profile:$('profile').value,seed:Number($('seed').value),voice:$('voiceChoice').value});
+ await api('/api/automatic',{text,title:$('title').value.trim()||'My reel',profile:$('profile').value,seed:Number($('seed').value),voice:$('voiceChoice').value,music_mood:$('musicMood').value});
  toast('Started. See Activity for rendering details.');
 });
 let timer, revision=0;

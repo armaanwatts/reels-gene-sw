@@ -73,9 +73,14 @@ def generate(base):
         path=root/'reel.json'
         plan=json.loads(path.read_text())
         music_dir=base/'assets/music'
-        tracks=sorted(p for p in music_dir.glob('*') if p.suffix.lower() in ('.mp3','.wav','.m4a'))
-        selected=tracks[doc.get('music_index', 0) % len(tracks)].name if tracks else 'bed.wav'
-        plan['audio']['music'].update(file=f'assets/music/{selected}',volume=.13)
+        all_tracks=sorted(p for p in music_dir.rglob('*') if p.is_file() and p.suffix.lower() in ('.mp3','.wav','.m4a'))
+        mood=str(doc.get('music_mood','auto')).lower()
+        mood_words={'chill':('chill','lofi','calm','relax','ambient','peaceful'),'ambition':('ambition','dream','motivation','uplifting','inspire','epic'),'thrill':('thrill','action','energy','energetic','running','power'),'horror':('horror','dark','scary','haunted','suspense'),'emotional':('emotional','sad','piano','heart','melancholy'),'funny':('funny','comedy','quirky','playful','cute'),'romantic':('romantic','love','dreamy','soft'),'cinematic':('cinematic','trailer','orchestra','dramatic')}
+        tracks=[p for p in all_tracks if mood=='auto' or mood in p.parts or any(w in p.stem.lower() for w in mood_words.get(mood,()))]
+        if not tracks: tracks=all_tracks
+        selected=tracks[doc.get('music_index', 0) % len(tracks)] if tracks else None
+        music_file=selected.relative_to(base/'assets').as_posix() if selected else None
+        plan['audio']['music'].update(file=f'assets/{music_file}' if music_file else 'bed.wav',volume=.13)
         path.write_text(json.dumps(plan))
         print('Rendering Full HD with voice, music and effects…')
         if main(['--render-only','--encoder','cpu','--output',str(base/'output/automatic.mp4')]):

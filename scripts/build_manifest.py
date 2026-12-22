@@ -20,7 +20,7 @@ def main():
         cp=root/f"assets/me/{name}.png"; add(cp,"character",("character",name),"available" if cp.exists() else "unavailable",pose=name,emotion=name if name in ["thinking","confused","shocked","frustrated","laughing","smiling","celebrating","tired"] else None,source="local character cutout" if cp.exists() else "not supplied")
     for p in sorted((root/"assets/sfx").glob("*.mp3")):
         meta=json.loads((root/"assets/audio_metadata.json").read_text()) if (root/"assets/audio_metadata.json").exists() else {}; add(p,"sfx",(p.stem,),audio=meta.get(p.relative_to(root).as_posix(),{}),recommended_animation_presets=["cue"])
-    music_files=sorted(p for p in (root/"assets/music").glob("*") if p.suffix.lower() in (".mp3", ".wav", ".m4a"))
+    music_files=sorted(p for p in (root/"assets/music").rglob("*") if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".m4a"))
     for music in music_files:
         add(music,"music",("background-music","ncs-ready"),"available",audio=(json.loads((root/"assets/audio_metadata.json").read_text()).get(music.relative_to(root).as_posix(),{}) if (root/"assets/audio_metadata.json").exists() else {}))
     if not music_files:
