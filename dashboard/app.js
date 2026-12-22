@@ -7,6 +7,15 @@ function toast(message,error=false){const t=$('toast');t.textContent=message;t.c
 async function api(path,body){const opts=body===undefined?{}:{method:'POST',headers:{'X-Reela-Request':'1'},body:body instanceof FormData?body:JSON.stringify(body)};if(body!==undefined&&!(body instanceof FormData))opts.headers['Content-Type']='application/json';const r=await fetch(path,opts);const data=await r.json();if(!r.ok)throw new Error(typeof data.detail==='string'?data.detail:'Request could not be processed.');return data}
 function character(){const node=$('characterPreview');node.replaceChildren();const pose=$('pose').value;if(current?.poses.includes(pose)){const image=document.createElement('img');image.src='/api/character/'+pose+'?v='+Date.now();image.alt=pose+' character cutout';node.append(image)}else{const div=document.createElement('div');div.className='placeholder';div.textContent='No cutout for this pose';node.append(div)}}
 function addLink(label,url){const a=document.createElement('a');a.href=url;a.download='';a.textContent=label;$('downloads').append(a)}
+function renderLibrary(items){
+ if(!document.querySelector('.rail nav a[href="#libraryPanel"]')){const link=document.createElement('a');link.href='#libraryPanel';link.innerHTML='<span>▣</span> Created reels';document.querySelector('.rail nav').append(link)}
+ let panel=$('libraryPanel');
+ if(!panel){panel=document.createElement('section');panel.id='libraryPanel';panel.className='panel';panel.innerHTML='<div class="panel-header"><div class="step">04</div><div><h2>Created reels</h2><p>Reuse an earlier idea or create a variation.</p></div><span class="tag" id="libraryCount">0 saved</span></div><div class="library-grid" id="libraryGrid"></div>';document.querySelector('.controls').append(panel)}
+ const grid=$('libraryGrid');grid.style.display='grid';grid.style.gridTemplateColumns='repeat(auto-fill,minmax(160px,1fr))';grid.style.gap='14px';grid.replaceChildren();$('libraryCount').textContent=`${items.length} ${items.length===1?'saved reel':'saved reels'}`;
+ if(!items.length){grid.innerHTML='<p class="hint">Your finished reels will appear here after rendering.</p>';return}
+ for(const item of items){const card=document.createElement('article');card.className='library-card';card.style.cssText='background:rgba(255,255,255,.72);border:1px solid rgba(15,23,42,.1);border-radius:16px;padding:10px;box-shadow:0 10px 25px rgba(28,74,130,.08)';const video=document.createElement('video');video.src=item.video_url;video.muted=true;video.preload='metadata';video.playsInline=true;video.style.cssText='width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:11px;background:#dbeafe';const body=document.createElement('div');body.className='library-card-body';body.style.cssText='display:grid;gap:5px;padding-top:9px';const title=document.createElement('strong');title.textContent=item.title;const date=document.createElement('small');date.textContent=new Date(item.created_at).toLocaleString();const reuse=document.createElement('button');reuse.className='secondary';reuse.textContent='Reuse & edit';reuse.onclick=()=>{ $('title').value=item.title; $('script').value=(item.script||[]).map(x=>x.text||'').join('\n'); if($('musicFeedback'))$('musicFeedback').value=item.feedback||'';if($('musicMood'))$('musicMood').value=item.music_mood||'auto';dirty=true;window.scrollTo({top:document.getElementById('project').offsetTop-20,behavior:'smooth'});toast('Reel loaded for editing.')};body.append(title,date,reuse);card.append(video,body);grid.append(card)}
+}
+async function refreshLibrary(){try{renderLibrary(await api('/api/library'))}catch(error){}}
 async function refresh(){try{const next=await api('/api/state');const changed=!current||JSON.stringify(next.poses)!==JSON.stringify(current.poses);current=next;
 for(const pose of next.poses){
  if(!poses.includes(pose)){
@@ -50,6 +59,7 @@ function scheduleMatches(){
 }
 $('script').addEventListener('input',scheduleMatches);
 refresh();setInterval(refresh,2000);
+refreshLibrary();setInterval(refreshLibrary,5000);
 
 async function voiceStatus(){
  const v=await api('/api/voice');

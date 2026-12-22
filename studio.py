@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from datetime import datetime, timezone
 from collections import deque
 from pathlib import Path
 
@@ -54,6 +55,7 @@ class Studio:
             if not target.exists():
                 shutil.copy2(SOURCE/name, target)
         (self.root/'output').mkdir(exist_ok=True)
+        (self.root/'library').mkdir(exist_ok=True)
         (self.root/'backups').mkdir(exist_ok=True)
         self.lock = threading.RLock()
         self.log = deque(maxlen=100)
@@ -93,6 +95,33 @@ class Studio:
             if path.exists():
                 self.backup(path)
                 path.unlink()
+
+    def archive_video(self, mode: str):
+        source=self.root/'output'/('automatic.mp4' if mode=='automatic' else 'reel.mp4')
+        if not source.is_file():
+            return None
+        raw=self.root/'automatic.json' if mode=='automatic' else self.root/'assets/voice/voice.json'
+        data=json.loads(raw.read_text()) if raw.is_file() else {}
+        title=str(data.get('title') or 'Untitled reel').strip()[:120]
+        stamp=datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')
+        item_id=f'{stamp}-{uuid.uuid4().hex[:8]}'
+        folder=self.root/'library'/item_id
+        folder.mkdir(parents=True,exist_ok=False)
+        shutil.copy2(source,folder/'video.mp4')
+        metadata={'id':item_id,'title':title,'created_at':datetime.now(timezone.utc).isoformat(),'video':'video.mp4','mode':mode,'script':data.get('sentences',[]),'profile':data.get('profile','personal_branding'),'feedback':data.get('feedback',data.get('music_feedback','')),'music_mood':data.get('music_mood','auto')}
+        (folder/'project.json').write_text(json.dumps(metadata,indent=2),encoding='utf-8')
+        return metadata
+
+    def library_items(self):
+        items=[]
+        for project in sorted(self.root/'library').glob('*/project.json',reverse=True):
+            try:
+                item=json.loads(project.read_text())
+                item['video_url']=f"/api/library/{item['id']}/video"
+                items.append(item)
+            except (OSError,ValueError,KeyError):
+                continue
+        return items
 
     def state(self):
         with self.lock:
@@ -140,7 +169,10 @@ class Studio:
                         with self.lock: self.log.append(line.rstrip()[:2000])
                     code=process.wait()
                     if code: raise RuntimeError(f'Engine returned exit code {code}. See log for details.')
-            with self.lock: self.job={'status':'done','mode':mode,'message':f'{mode.capitalize()} finished.'}
+            archived=self.archive_video(mode) if mode in ('automatic','render') else None
+            with self.lock:
+                self.job={'status':'done','mode':mode,'message':f'{mode.capitalize()} finished.'}
+                if archived: self.log.append(f"Saved to Created reels: {archived['title']}")
         except Exception as exc:
             with self.lock:
                 if mode=='plan': self.invalidate()
@@ -290,6 +322,24 @@ def create_app(data_dir: Path | None = None, *, testing: bool = False):
         p=studio.root/names[kind]
         if not p.is_file(): raise HTTPException(404,'Output not generated yet.')
         return FileResponse(p,media_type='application/json' if kind=='plan' else 'video/mp4',filename=p.name,content_disposition_type='inline')
+
+    @app.get('/api/library')
+    def library():
+        return studio.library_items()
+
+    @app.get('/api/library/{item_id}')
+    def library_item(item_id: str):
+        if Path(item_id).name!=item_id: raise HTTPException(400,'Invalid reel id.')
+        project=studio.root/'library'/item_id/'project.json'
+        if not project.is_file(): raise HTTPException(404,'Created reel not found.')
+        return json.loads(project.read_text())
+
+    @app.get('/api/library/{item_id}/video')
+    def library_video(item_id: str):
+        if Path(item_id).name!=item_id: raise HTTPException(400,'Invalid reel id.')
+        video=studio.root/'library'/item_id/'video.mp4'
+        if not video.is_file(): raise HTTPException(404,'Created reel video not found.')
+        return FileResponse(video,media_type='video/mp4',filename=f'{item_id}.mp4',content_disposition_type='inline')
     from voice_clone import synthesize
     import base64, tempfile
     from fastapi import Form
