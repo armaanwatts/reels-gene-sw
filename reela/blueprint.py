@@ -257,7 +257,7 @@ def build_blueprint(doc,store,seed,duration,config,ending_padding=0.0,aligned_wo
         if use_meme and meme_path is not None:
             meme_objs=[{'id':f'meme-{i+1:03d}','asset':meme_path.relative_to(store.root).as_posix(),'x':850,'y':850,'width':260,'anchor':'center','z_index':30,'start_frame':sf+int((scene_ef-sf)*.35),'end_frame':min(scene_ef,sf+int((scene_ef-sf)*.75)),'animation':{'type':'elastic-pop','duration_frames':12}}]
         sfx_name=getattr(c,'sfx',None) or ('bruh' if semantic=='failure' else 'play' if i==0 else 'pop' if sticker_objs else None)
-        sfx_file=next((p for p in (store.root/'assets/sfx').glob('*.mp3') if sfx_name and p.stem.lower()==str(sfx_name).replace('.mp3','').lower()),None)
+        sfx_file=next((p for p in (store.root/'assets/sfx').rglob('*') if p.is_file() and p.suffix.lower() in ('.mp3','.wav','.m4a') and sfx_name and p.stem.lower()==str(sfx_name).replace('.mp3','').lower()),None)
         sfx_obj=[]
         if sfx_file is not None:
             sfx_obj=[{'id':f'sfx-{i+1:03d}','asset':sfx_file.relative_to(store.root).as_posix(),'start_frame':sf+min(8,ef-sf-1),'gain':config.sfx_volume}]

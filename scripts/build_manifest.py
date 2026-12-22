@@ -18,7 +18,7 @@ def main():
     extra = sorted(p.stem for p in (root/'assets/me').glob('*.png') if p.stem not in defaults and p.stem.replace('-', '').isalpha())
     for name in defaults + extra:
         cp=root/f"assets/me/{name}.png"; add(cp,"character",("character",name),"available" if cp.exists() else "unavailable",pose=name,emotion=name if name in ["thinking","confused","shocked","frustrated","laughing","smiling","celebrating","tired"] else None,source="local character cutout" if cp.exists() else "not supplied")
-    for p in sorted((root/"assets/sfx").glob("*.mp3")):
+    for p in sorted(x for x in (root/"assets/sfx").rglob("*") if x.is_file() and x.suffix.lower() in (".mp3", ".wav", ".m4a")):
         meta=json.loads((root/"assets/audio_metadata.json").read_text()) if (root/"assets/audio_metadata.json").exists() else {}; add(p,"sfx",(p.stem,),audio=meta.get(p.relative_to(root).as_posix(),{}),recommended_animation_presets=["cue"])
     music_files=sorted(p for p in (root/"assets/music").rglob("*") if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".m4a"))
     for music in music_files:

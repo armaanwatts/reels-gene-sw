@@ -72,7 +72,11 @@ def generate(base):
                 if candidate and candidate not in sticker_candidates and (root/'assets/stickers'/f'{candidate}.png').exists():
                     sticker_candidates.append(candidate)
             s['stickers']=[] if 'no sticker' in feedback else sticker_candidates[:2 if 'more sticker' in feedback else 1]
-            s['sfx']='ding' if pose in ('celebrating','idea','smiling') else 'drop' if pose in ('frustrated','worried','shocked') else 'pop'
+            effect_map={'celebrating':'success-chime','trophy-picking':'level-complete','money-counting':'coin','frustrated':'error-buzz','shocked':'impact-cinematic-hit','crying':'sad-trombone','nervous-sweaty':'countdown-beeps','walking':'whoosh-fast','pointing-up':'uplifter'}
+            wanted=effect_map.get(pose)
+            available_sfx=[p.stem for p in (root/'assets/sfx').rglob('*') if p.is_file()]
+            chosen_effect=next((name for name in available_sfx if name==wanted or name.endswith('-'+str(wanted))),None) if wanted else None
+            s['sfx']=chosen_effect or ('ding' if pose in ('celebrating','idea','smiling') else 'drop' if pose in ('frustrated','worried','shocked') else 'pop')
         (voice/'voice.json').write_text(json.dumps(doc))
         print('Aligning narration and planning scenes…')
         if main(['--plan-only','--encoder','cpu','--sfx-volume','0.18']):
