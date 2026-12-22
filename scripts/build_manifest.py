@@ -20,7 +20,11 @@ def main():
         cp=root/f"assets/me/{name}.png"; add(cp,"character",("character",name),"available" if cp.exists() else "unavailable",pose=name,emotion=name if name in ["thinking","confused","shocked","frustrated","laughing","smiling","celebrating","tired"] else None,source="local character cutout" if cp.exists() else "not supplied")
     for p in sorted((root/"assets/sfx").glob("*.mp3")):
         meta=json.loads((root/"assets/audio_metadata.json").read_text()) if (root/"assets/audio_metadata.json").exists() else {}; add(p,"sfx",(p.stem,),audio=meta.get(p.relative_to(root).as_posix(),{}),recommended_animation_presets=["cue"])
-    music=root/"assets/music/music.mp3"; add(music,"music",("default-background-music",),"available" if music.exists() else "unavailable",audio=(json.loads((root/"assets/audio_metadata.json").read_text()).get("assets/music/music.mp3",{}) if (root/"assets/audio_metadata.json").exists() else {}))
+    music_files=sorted(p for p in (root/"assets/music").glob("*") if p.suffix.lower() in (".mp3", ".wav", ".m4a"))
+    for music in music_files:
+        add(music,"music",("background-music","ncs-ready"),"available",audio=(json.loads((root/"assets/audio_metadata.json").read_text()).get(music.relative_to(root).as_posix(),{}) if (root/"assets/audio_metadata.json").exists() else {}))
+    if not music_files:
+        add(root/"assets/music/music.mp3","music",("background-music","ncs-ready"),"unavailable")
     for font in ["Libre-Baskerville","Caveat","Patrick-Hand","Fredoka","Inter","JetBrains-Mono"]:
         add(root/f"assets/fonts/{font}.ttf","font",(font,),"unavailable",license="not downloaded; source permission required",source="not supplied")
     out=root/a.output; out.parent.mkdir(parents=True,exist_ok=True); out.write_text(json.dumps({"schema_version":1,"assets":assets},indent=2),encoding="utf-8"); print(f"assets={len(assets)}")

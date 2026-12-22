@@ -2,6 +2,18 @@
 import re
 
 RULES = [
+    ('trophy-picking celebrating proud', 'picked up the trophy|received the trophy|award|awards|medal|certificate|winner|champion|first place|achievement'),
+    ('pointing-up idea celebrating', 'big idea|breakthrough|light bulb|realized|figured it out|aha'),
+    ('presenting explaining', 'here is how|this is how|let me show|introducing|presenting|show you'),
+    ('typing-laptop coding-focused', 'debugged|deploy|deployed|repository|github|built|coding|code|programming'),
+    ('reading-book study', 'read|book|chapter|learned|lesson|research|studied'),
+    ('writing-notes study', 'notes|write this down|wrote|plan|planning|roadmap|checklist'),
+    ('phone-call confused', 'called|call|message|texted|phone rang|voicemail'),
+    ('money-counting celebrating', 'money|revenue|profit|rich|paid|salary|funding|investment'),
+    ('praying hopeful', 'hope|wish|please|fingers crossed|manifest'),
+    ('crying sad', 'cry|crying|tears|miss|missed|goodbye|loss'),
+    ('angry-pointing frustrated', 'angry|rage|unfair|ridiculous|annoyed|irritated'),
+    ('nervous-sweaty worried', 'sweaty|panic|terrified|deadline|interview|waiting|uncertain'),
     ('relief smiling', 'not worried|not scared|no longer afraid|relieved|finally over|sigh of relief'),
     ('frustrated facepalm worried', "didn't win|didn't work|did not work|did not win|not happy|failed|failure|crashed|frustrated|angry|rejected|gave up|gussa"),
     ('confused thinking shrugging', "no idea|didn't know|don't know|couldn't understand|confused|clueless|pata nahi|samajh nahi"),

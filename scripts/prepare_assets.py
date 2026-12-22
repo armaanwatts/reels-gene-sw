@@ -4,8 +4,8 @@ import argparse
 from pathlib import Path
 from PIL import Image, ImageDraw
 
-STICKERS=["laptop","desktop-computer","smartphone","server","database","coffee-cup","books","graduation-cap","light-bulb","bug","warning-sign","error-window","stars","arrows","lightning","question-marks","exclamation-marks","money","clock","calendar","burger","headphones","microphone","camera","keyboard","terminal-window","check-mark","cross-mark","crown","trophy","heart","fire"]
-MEMES=["confusion","shock","disappointment","celebration","frustration","awkwardness","thinking","sarcasm"]
+STICKERS=["laptop","desktop-computer","smartphone","server","database","coffee-cup","books","graduation-cap","light-bulb","bug","warning-sign","error-window","stars","arrows","lightning","question-marks","exclamation-marks","money","clock","calendar","burger","headphones","microphone","camera","keyboard","terminal-window","check-mark","cross-mark","crown","trophy","heart","fire","medal","certificate","rocket","notebook","pencil","phone-call","sweat-drop","tears","prayer-hands","confetti","target","hourglass","magnifying-glass","sparkles","speech-bubble","thumbs-up"]
+MEMES=["confusion","shock","disappointment","celebration","frustration","awkwardness","thinking","sarcasm","trophy-moment","big-brain","panic","crying-reaction","money-reaction","plot-twist","proud-reaction"]
 def sticker(name):
     im=Image.new("RGBA",(512,512),(0,0,0,0)); d=ImageDraw.Draw(im)
     navy=(35,42,56,255); yellow=(255,214,93,255); pink=(245,157,180,255); blue=(125,194,225,255); white=(250,248,238,255)

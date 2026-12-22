@@ -27,7 +27,8 @@ def sound(root):
         subprocess.run(['ffmpeg','-v','error','-y','-f','f32le','-ar',str(rate),'-ac','1','-i','-',str(root/'assets/sfx'/f'{name}.mp3')],input=signal.astype('<f4').tobytes(),check=True)
 
 def generate(base):
-    if not shutil.which('say'):
+    cloned=(base/'my-voice.json').exists() and not (base/'use-system-voice').exists()
+    if not cloned and not shutil.which('say'):
         raise RuntimeError('Automatic narration needs macOS say.')
     with tempfile.TemporaryDirectory(dir=base) as temp:
         root=Path(temp)
@@ -36,13 +37,18 @@ def generate(base):
         Studio(root)
         os.environ['REELA_PROJECT_ROOT']=str(root)
         doc=json.loads((base/'automatic.json').read_text())
-        print('Creating voiceover with the Mac system voice…')
+        print('Generating personal voiceover…' if cloned else f"Using Mac voice {doc.get('voice', 'Samantha')}…")
         text='\n'.join(s['text'] for s in doc['sentences'])
         if '[[' in text:
             raise ValueError('Remove embedded speech commands from the script.')
-        subprocess.run(['say','-o',str(root/'speech.aiff')],input=text.encode(),check=True,timeout=300)
+        speech=root/('speech.wav' if cloned else 'speech.aiff')
+        if cloned:
+            from voice_clone import synthesize
+            synthesize(base,text,speech)
+        else:
+            subprocess.run(['say','-v',str(doc.get('voice','Samantha')),'-o',str(speech)],input=text.encode(),check=True,timeout=300)
         voice=root/'assets/voice'
-        subprocess.run(['ffmpeg','-v','error','-i',str(root/'speech.aiff'),'-vn',str(voice/'voice.mp3')],check=True)
+        subprocess.run(['ffmpeg','-v','error','-i',str(speech),'-vn',str(voice/'voice.mp3')],check=True)
         sound(root)
         from reela.expressions import choose
         from reela.planner import semantics
@@ -51,7 +57,9 @@ def generate(base):
         props={'pitching':'briefcase','worried':'warning-sign','confused':'question-marks',
                'thinking':'brain','celebrating':'trophy','shocked':'exclamation-marks',
                'podcast':'microphone','exams':'books','launch':'rocket','idea':'light-bulb',
-               'frustrated':'error-window','travel':'arrows','smiling':'heart','debate':'microphone'}
+               'frustrated':'error-window','travel':'arrows','smiling':'heart','debate':'microphone',
+               'trophy-picking':'medal','money-counting':'money','crying':'tears','praying':'prayer-hands',
+               'nervous-sweaty':'sweat-drop','writing-notes':'notebook','phone-call':'phone-call'}
         for i,s in enumerate(doc['sentences']):
             pose=choose(s['text'],available,i,previous)
             previous=pose
@@ -64,7 +72,10 @@ def generate(base):
             raise RuntimeError('Planning failed. Check the alignment log.')
         path=root/'reel.json'
         plan=json.loads(path.read_text())
-        plan['audio']['music'].update(file='bed.wav',volume=.13)
+        music_dir=base/'assets/music'
+        tracks=sorted(p for p in music_dir.glob('*') if p.suffix.lower() in ('.mp3','.wav','.m4a'))
+        selected=tracks[doc.get('music_index', 0) % len(tracks)].name if tracks else 'bed.wav'
+        plan['audio']['music'].update(file=f'assets/music/{selected}',volume=.13)
         path.write_text(json.dumps(plan))
         print('Rendering Full HD with voice, music and effects…')
         if main(['--render-only','--encoder','cpu','--output',str(base/'output/automatic.mp4')]):

@@ -19,7 +19,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from reela.schemas import VoiceDocument
 
 SOURCE = Path(__file__).resolve().parent
-POSES = ('portrait', 'standing', 'standing-casual', 'standing-confident', 'arms-crossed', 'sitting', 'sitting-on-chair', 'sitting-on-floor', 'coding-laptop', 'working-desktop', 'holding-laptop', 'holding-phone', 'thinking', 'confused', 'shocked', 'frustrated', 'facepalm', 'laughing', 'smiling', 'celebrating', 'pointing-left', 'pointing-right', 'pointing-up', 'explaining', 'presenting', 'walking', 'sleeping', 'tired', 'drinking-coffee', 'shrugging')
+POSES = ('portrait', 'standing', 'standing-casual', 'standing-confident', 'arms-crossed', 'sitting', 'sitting-on-chair', 'sitting-on-floor', 'coding-laptop', 'working-desktop', 'holding-laptop', 'holding-phone', 'thinking', 'confused', 'shocked', 'frustrated', 'facepalm', 'laughing', 'smiling', 'celebrating', 'pointing-left', 'pointing-right', 'pointing-up', 'explaining', 'presenting', 'walking', 'sleeping', 'tired', 'drinking-coffee', 'shrugging', 'trophy-picking', 'typing-laptop', 'reading-book', 'writing-notes', 'phone-call', 'money-counting', 'praying', 'crying', 'angry-pointing', 'nervous-sweaty')
 MAX_AUDIO = 30 * 1024**2
 MAX_PNG = 12 * 1024**2
 
@@ -28,6 +28,8 @@ class ScriptInput(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
     seed: int = Field(default=42, ge=0, le=2**31-1)
     profile: str = 'personal_branding'
+    voice: str = 'Samantha'
+    music_index: int = Field(default=0, ge=0, le=999)
 
 class JobInput(BaseModel):
     mode: str
@@ -258,7 +260,9 @@ def create_app(data_dir: Path | None = None, *, testing: bool = False):
                 raise HTTPException(400,'Import at least one character first.')
             doc = VoiceDocument(title=data.title,seed=data.seed,profile=data.profile,
                                 sentences=[{'text':line} for line in lines])
-            (studio.root/'automatic.json').write_text(doc.model_dump_json(exclude_none=True))
+            payload=doc.model_dump(exclude_none=True)
+            payload.update(voice=data.voice,music_index=data.music_index)
+            (studio.root/'automatic.json').write_text(json.dumps(payload))
             studio.log.clear()
             studio.job={'status':'running','mode':'automatic','message':'Generating your video…'}
             cmd=[sys.executable,'-u',str(SOURCE/'automatic.py')]
@@ -282,6 +286,100 @@ def create_app(data_dir: Path | None = None, *, testing: bool = False):
         p=studio.root/names[kind]
         if not p.is_file(): raise HTTPException(404,'Output not generated yet.')
         return FileResponse(p,media_type='application/json' if kind=='plan' else 'video/mp4',filename=p.name,content_disposition_type='inline')
+    from voice_clone import synthesize
+    import base64, tempfile
+    from fastapi import Form
+    from fastapi.responses import Response
+    profile=studio.root/'my-voice.json'
+    muted=studio.root/'use-system-voice'
+
+    @app.get('/api/voice')
+    def voice_status():
+        voices=[]
+        if shutil.which('say'):
+            try:
+                raw=subprocess.check_output(['say','-v','?'],text=True,stderr=subprocess.DEVNULL)
+                voices=[line.split()[0] for line in raw.splitlines() if line.strip()]
+            except (OSError,subprocess.SubprocessError): pass
+        return {'saved':profile.exists(),'enabled':profile.exists() and not muted.exists(),'voices':voices or ['Samantha','Ava','Daniel','Karen','Moira']}
+
+    @app.get('/api/music')
+    def music_status():
+        return [{'name':p.name,'size':p.stat().st_size} for p in sorted((studio.root/'assets/music').glob('*')) if p.suffix.lower() in ('.mp3','.wav','.m4a')]
+
+    @app.post('/api/music')
+    async def upload_music(upload: UploadFile=File(...)):
+        if Path(upload.filename or '').suffix.lower() not in ('.mp3','.wav','.m4a'):
+            raise HTTPException(400,'Upload an MP3, WAV or M4A track.')
+        name=' '.join(Path(upload.filename).name.split())
+        target=studio.root/'assets/music'/name
+        temporary=target.with_name('.'+uuid.uuid4().hex+target.suffix)
+        await receive(upload,temporary,MAX_AUDIO)
+        with studio.lock:
+            studio.check_idle(); studio.replace(temporary,target); studio.refresh_manifest()
+        return {'saved':name}
+
+    @app.post('/api/voice')
+    async def create_voice(upload: UploadFile=File(...), transcript: str=Form(...)):
+        transcript=transcript.strip()
+        if not 1<=len(transcript)<=600:
+            raise HTTPException(400,'Enter the exact words of your recording.')
+        with tempfile.TemporaryDirectory(dir=studio.root) as folder:
+            src=Path(folder)/'input'
+            await receive(upload,src,MAX_AUDIO)
+            wav=Path(folder)/'reference.wav'
+            try:
+                subprocess.run(['ffmpeg','-v','error','-protocol_whitelist','file','-i',str(src),
+                                '-vn','-ac','1','-ar','24000','-t','31',str(wav)],check=True,timeout=30)
+                import wave
+                with wave.open(str(wav)) as audio:
+                    duration=audio.getnframes()/audio.getframerate()
+            except (subprocess.SubprocessError,OSError,wave.Error) as exc:
+                raise HTTPException(400,'Use a clear WAV, MP3 or M4A recording.') from exc
+            if not 3<=duration<=30:
+                raise HTTPException(400,'Record between 3 and 30 seconds.')
+            tmp=Path(folder)/'profile'
+            tmp.write_text(json.dumps(dict(transcript=transcript,audio=base64.b64encode(wav.read_bytes()).decode())))
+            tmp.chmod(0o600)
+            with studio.lock:
+                studio.check_idle()
+                tmp.replace(profile)
+                muted.unlink(missing_ok=True)
+        return voice_status()
+
+    @app.post('/api/voice/{mode}')
+    def change_voice(mode:str):
+        with studio.lock:
+            studio.check_idle()
+            if mode=='remove':
+                profile.unlink(missing_ok=True)
+                muted.unlink(missing_ok=True)
+            elif mode=='system':
+                muted.touch()
+            elif mode=='clone' and profile.exists():
+                muted.unlink(missing_ok=True)
+            else:
+                raise HTTPException(400,'Save a reference first.')
+            return voice_status()
+
+    @app.post('/api/preview-voice')
+    def preview_voice(data:ScriptInput):
+        with studio.lock:
+            studio.check_idle()
+            if not profile.exists():
+                raise HTTPException(400,'Save a reference first.')
+            studio.job={'status':'running','mode':'voice','message':'Generating voice preview…'}
+        try:
+            with tempfile.TemporaryDirectory(dir=studio.root) as folder:
+                output=Path(folder)/'preview.wav'
+                synthesize(studio.root,data.text[:180],output)
+                return Response(output.read_bytes(),media_type='audio/wav')
+        except (RuntimeError,subprocess.SubprocessError,OSError) as exc:
+            raise HTTPException(400,'Voice preview failed. Check the voice installation and Terminal log.') from exc
+        finally:
+            with studio.lock:
+                studio.job={'status':'idle','mode':None,'message':'Ready when you are.'}
+
     return app
 
 if __name__=='__main__':

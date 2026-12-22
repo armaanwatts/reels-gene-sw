@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-const poses=['portrait','standing','standing-casual','standing-confident','arms-crossed','sitting','sitting-on-chair','sitting-on-floor','coding-laptop','working-desktop','holding-laptop','holding-phone','thinking','confused','shocked','frustrated','facepalm','laughing','smiling','celebrating','pointing-left','pointing-right','pointing-up','explaining','presenting','walking','sleeping','tired','drinking-coffee','shrugging'];
+const poses=['portrait','standing','standing-casual','standing-confident','arms-crossed','sitting','sitting-on-chair','sitting-on-floor','coding-laptop','working-desktop','holding-laptop','holding-phone','thinking','confused','shocked','frustrated','facepalm','laughing','smiling','celebrating','pointing-left','pointing-right','pointing-up','explaining','presenting','walking','sleeping','tired','drinking-coffee','shrugging','trophy-picking','typing-laptop','reading-book','writing-notes','phone-call','money-counting','praying','crying','angry-pointing','nervous-sweaty'];
 for(const p of poses){const opt=document.createElement('option');opt.value=p;opt.textContent=p.replaceAll('-',' ');$('pose').append(opt)}
 let current=null,first=true,dirty=false,lastVideo='',pending=false;
 function toast(message,error=false){const t=$('toast');t.textContent=message;t.className=error?'error':'';t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.hidden=true,6000)}
@@ -25,7 +25,7 @@ for(const [id,mode] of [['planButton','plan'],['previewButton','preview'],['rend
 $('autoVideo').onclick=()=>action(async()=>{
  const text=$('script').value.trim();
  if(!text)throw new Error('Enter your script first.');
- await api('/api/automatic',{text,title:$('title').value.trim()||'My reel',profile:$('profile').value,seed:Number($('seed').value)});
+ await api('/api/automatic',{text,title:$('title').value.trim()||'My reel',profile:$('profile').value,seed:Number($('seed').value),voice:$('voiceChoice').value});
  toast('Started. See Activity for rendering details.');
 });
 let timer, revision=0;
@@ -49,3 +49,31 @@ function scheduleMatches(){
 }
 $('script').addEventListener('input',scheduleMatches);
 refresh();setInterval(refresh,2000);
+
+async function voiceStatus(){
+ const v=await api('/api/voice');
+ $('voiceChoice').replaceChildren(...v.voices.map(name=>new Option(name,name)));
+ $('voiceStatus').textContent=v.enabled?'My voice · Default':'Mac system voice · Set up my voice';
+ $('switchVoice').textContent=v.enabled?'Use system voice':'Use my voice';
+ $('switchVoice').dataset.mode=v.enabled?'system':'clone';
+ for(const id of ['switchVoice','removeVoice','hear'])$(id).hidden=!v.saved;
+ $('player').pause();$('player').hidden=true;
+ if($('player').src)URL.revokeObjectURL($('player').src);
+ $('player').removeAttribute('src');
+}
+$('saveVoice').onclick=()=>action(async()=>{
+ const data=new FormData();
+ if(!$('sample').files.length||!$('words').value.trim())throw Error('Add a sample and transcript first.');
+ data.append('upload',$('sample').files[0]);data.append('transcript',$('words').value);
+ await api('/api/voice',data);$('sample').value='';$('words').value='';
+ await voiceStatus();toast('Saved as default. Try Preview voice.');
+});
+$('switchVoice').onclick=()=>action(async()=>{await api('/api/voice/'+$('switchVoice').dataset.mode,{});await voiceStatus()});
+$('removeVoice').onclick=()=>action(async()=>{if(confirm('Delete your local reference and transcript?')){await api('/api/voice/remove',{});await voiceStatus()}});
+$('hear').onclick=()=>action(async()=>{
+ const r=await fetch('/api/preview-voice',{method:'POST',headers:{'X-Reela-Request':'1','Content-Type':'application/json'},body:JSON.stringify({title:'Preview',text:$('script').value.trim().split('\n')[0]||'As a kid, I had three very simple dreams.'})});
+ if(!r.ok)throw Error((await r.json()).detail);
+ const player=$('player');if(player.src)URL.revokeObjectURL(player.src);
+ player.src=URL.createObjectURL(await r.blob());player.hidden=false;
+});
+voiceStatus();
