@@ -31,6 +31,8 @@ class ScriptInput(BaseModel):
     voice: str = 'Samantha'
     music_index: int = Field(default=0, ge=0, le=999)
     music_mood: str = 'auto'
+    music_feedback: str = ''
+    feedback: str = ''
 
 class JobInput(BaseModel):
     mode: str
@@ -262,7 +264,7 @@ def create_app(data_dir: Path | None = None, *, testing: bool = False):
             doc = VoiceDocument(title=data.title,seed=data.seed,profile=data.profile,
                                 sentences=[{'text':line} for line in lines])
             payload=doc.model_dump(exclude_none=True)
-            payload.update(voice=data.voice,music_index=data.music_index,music_mood=data.music_mood)
+            payload.update(voice=data.voice,music_index=data.music_index,music_mood=data.music_mood,music_feedback=data.music_feedback,feedback=data.feedback)
             (studio.root/'automatic.json').write_text(json.dumps(payload))
             studio.log.clear()
             studio.job={'status':'running','mode':'automatic','message':'Generating your video…'}

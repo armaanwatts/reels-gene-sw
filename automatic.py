@@ -54,6 +54,7 @@ def generate(base):
         from reela.planner import semantics
         available={p.stem for p in (root/'assets/me').glob('*.png')}
         previous=None
+        feedback=str(doc.get('feedback','')).lower()
         props={'pitching':'briefcase','worried':'warning-sign','confused':'question-marks',
                'thinking':'brain','celebrating':'trophy','shocked':'exclamation-marks',
                'podcast':'microphone','exams':'books','launch':'rocket','idea':'light-bulb',
@@ -62,9 +63,15 @@ def generate(base):
                'nervous-sweaty':'sweat-drop','writing-notes':'notebook','phone-call':'phone-call'}
         for i,s in enumerate(doc['sentences']):
             pose=choose(s['text'],available,i,previous)
+            if 'trophy' in feedback and 'trophy-picking' in available and any(word in s['text'].lower() for word in ('won','award','achievement','dream','success')):
+                pose='trophy-picking'
             previous=pose
             opts=[props.get(pose),*semantics(s['text']),pose,('stars','lightning','arrows')[i%3]]
-            s['stickers']=[next(x for x in opts if x and (root/'assets/stickers'/f'{x}.png').exists())]
+            sticker_candidates=[]
+            for candidate in opts:
+                if candidate and candidate not in sticker_candidates and (root/'assets/stickers'/f'{candidate}.png').exists():
+                    sticker_candidates.append(candidate)
+            s['stickers']=[] if 'no sticker' in feedback else sticker_candidates[:2 if 'more sticker' in feedback else 1]
             s['sfx']='ding' if pose in ('celebrating','idea','smiling') else 'drop' if pose in ('frustrated','worried','shocked') else 'pop'
         (voice/'voice.json').write_text(json.dumps(doc))
         print('Aligning narration and planning scenes…')
@@ -74,8 +81,12 @@ def generate(base):
         plan=json.loads(path.read_text())
         music_dir=base/'assets/music'
         all_tracks=sorted(p for p in music_dir.rglob('*') if p.is_file() and p.suffix.lower() in ('.mp3','.wav','.m4a'))
-        mood=str(doc.get('music_mood','auto')).lower()
         mood_words={'chill':('chill','lofi','calm','relax','ambient','peaceful'),'ambition':('ambition','dream','motivation','uplifting','inspire','epic'),'thrill':('thrill','action','energy','energetic','running','power'),'horror':('horror','dark','scary','haunted','suspense'),'emotional':('emotional','sad','piano','heart','melancholy'),'funny':('funny','comedy','quirky','playful','cute'),'romantic':('romantic','love','dreamy','soft'),'cinematic':('cinematic','trailer','orchestra','dramatic')}
+        mood=str(doc.get('music_mood','auto')).lower()
+        if mood == 'auto':
+            direction=(text+' '+str(doc.get('music_feedback',''))+' '+str(doc.get('feedback',''))).lower()
+            scores={name:sum(direction.count(word) for word in words) for name,words in mood_words.items()}
+            mood=max(scores,key=scores.get) if max(scores.values(),default=0) else ('ambition' if any(x in direction for x in ('dream','goal','build','future','success')) else 'chill')
         tracks=[p for p in all_tracks if mood=='auto' or mood in p.parts or any(w in p.stem.lower() for w in mood_words.get(mood,()))]
         if not tracks: tracks=all_tracks
         selected=tracks[doc.get('music_index', 0) % len(tracks)] if tracks else None

@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id);
 const poses=['portrait','standing','standing-casual','standing-confident','arms-crossed','sitting','sitting-on-chair','sitting-on-floor','coding-laptop','working-desktop','holding-laptop','holding-phone','thinking','confused','shocked','frustrated','facepalm','laughing','smiling','celebrating','pointing-left','pointing-right','pointing-up','explaining','presenting','walking','sleeping','tired','drinking-coffee','shrugging','trophy-picking','typing-laptop','reading-book','writing-notes','phone-call','money-counting','praying','crying','angry-pointing','nervous-sweaty'];
 for(const p of poses){const opt=document.createElement('option');opt.value=p;opt.textContent=p.replaceAll('-',' ');$('pose').append(opt)}
 let current=null,first=true,dirty=false,lastVideo='',pending=false;
+let recordedSample=null, recorder=null, recordChunks=[];
 function toast(message,error=false){const t=$('toast');t.textContent=message;t.className=error?'error':'';t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.hidden=true,6000)}
 async function api(path,body){const opts=body===undefined?{}:{method:'POST',headers:{'X-Reela-Request':'1'},body:body instanceof FormData?body:JSON.stringify(body)};if(body!==undefined&&!(body instanceof FormData))opts.headers['Content-Type']='application/json';const r=await fetch(path,opts);const data=await r.json();if(!r.ok)throw new Error(typeof data.detail==='string'?data.detail:'Request could not be processed.');return data}
 function character(){const node=$('characterPreview');node.replaceChildren();const pose=$('pose').value;if(current?.poses.includes(pose)){const image=document.createElement('img');image.src='/api/character/'+pose+'?v='+Date.now();image.alt=pose+' character cutout';node.append(image)}else{const div=document.createElement('div');div.className='placeholder';div.textContent='No cutout for this pose';node.append(div)}}
@@ -25,7 +26,7 @@ for(const [id,mode] of [['planButton','plan'],['previewButton','preview'],['rend
 $('autoVideo').onclick=()=>action(async()=>{
  const text=$('script').value.trim();
  if(!text)throw new Error('Enter your script first.');
- await api('/api/automatic',{text,title:$('title').value.trim()||'My reel',profile:$('profile').value,seed:Number($('seed').value),voice:$('voiceChoice').value,music_mood:$('musicMood').value});
+ await api('/api/automatic',{text,title:$('title').value.trim()||'My reel',profile:$('profile').value,seed:Number($('seed').value),voice:$('voiceChoice').value,music_mood:$('musicMood').value,music_feedback:$('musicFeedback').value,feedback:$('musicFeedback').value});
  toast('Started. See Activity for rendering details.');
 });
 let timer, revision=0;
@@ -63,11 +64,21 @@ async function voiceStatus(){
 }
 $('saveVoice').onclick=()=>action(async()=>{
  const data=new FormData();
- if(!$('sample').files.length||!$('words').value.trim())throw Error('Add a sample and transcript first.');
- data.append('upload',$('sample').files[0]);data.append('transcript',$('words').value);
- await api('/api/voice',data);$('sample').value='';$('words').value='';
+ const sample=recordedSample||$('sample').files[0];
+ if(!sample||!$('words').value.trim())throw Error('Record or choose a sample and enter its exact transcript first.');
+ data.append('upload',sample,'voice-sample.webm');data.append('transcript',$('words').value);
+ await api('/api/voice',data);$('sample').value='';recordedSample=null;$('words').value='';
  await voiceStatus();toast('Saved as default. Try Preview voice.');
 });
+$('recordVoice').onclick=async()=>{
+ if(recorder?.state==='recording'){recorder.stop();return}
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true});recordChunks=[];
+  recorder=new MediaRecorder(stream);recorder.ondataavailable=e=>{if(e.data.size)recordChunks.push(e.data)};
+  recorder.onstop=()=>{stream.getTracks().forEach(track=>track.stop());recordedSample=new File([new Blob(recordChunks,{type:recorder.mimeType||'audio/webm'})],'voice-sample.webm',{type:recorder.mimeType||'audio/webm'});$('recordVoice').textContent='Record voice sample';$('recordStatus').textContent='Sample recorded. Enter its transcript and save it.'};
+  recorder.start();$('recordVoice').textContent='Stop recording';$('recordStatus').textContent='Recording… speak clearly for 10–20 seconds.';
+ }catch(error){toast('Microphone access was unavailable. You can upload an audio file instead.',true)}
+};
 $('switchVoice').onclick=()=>action(async()=>{await api('/api/voice/'+$('switchVoice').dataset.mode,{});await voiceStatus()});
 $('removeVoice').onclick=()=>action(async()=>{if(confirm('Delete your local reference and transcript?')){await api('/api/voice/remove',{});await voiceStatus()}});
 $('hear').onclick=()=>action(async()=>{
