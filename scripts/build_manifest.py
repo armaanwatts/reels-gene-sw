@@ -9,6 +9,8 @@ def main():
         if p.exists() and p.suffix.lower()==".png":
             with Image.open(p) as im: x.update(dimensions=list(im.size),alpha_channel=("A" in im.getbands()))
         x.update(kw); assets.append(x)
+    from studio_papers import ensure_papers
+    ensure_papers(root/"assets/background")
     for p in sorted((root/"assets/background").glob("*.png")): add(p,"background",("paper","scrapbook"),recommended_animation_presets=["pan","subtle-zoom"],compatible_caption_colors=["navy","black","white"])
     for p in sorted((root/"assets/stickers").glob("*.png")): add(p,"sticker",p.stem.split("-"),recommended_animation_presets=["pop","wiggle"],recommended_sound_effect="assets/sfx/pop.mp3")
     for p in sorted((root/"assets/memes").glob("*.png")): add(p,"meme",p.stem.split("-"),recommended_animation_presets=["zoom","wiggle"])

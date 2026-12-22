@@ -105,6 +105,8 @@ def build_blueprint(doc,store,seed,duration,config,ending_padding=0.0,aligned_wo
     if duration <= 0: raise ValueError('narration duration must be positive')
     if ending_padding < 0: raise ValueError('ending_padding must be non-negative')
     rng=random.Random(seed); captions=doc.normalized_captions(); scenes=[]; bgs=store.paths('background'); chars=store.paths('character'); styles=registry(); fps=config.fps
+    deck=[]
+    paper_rng=random.Random(seed)
     if not bgs or not chars: raise ValueError('background and character assets are required')
     by_pose = {p.stem:p for p in chars}
     meme_map={'failure':['broken-computer-reaction','frustrated-programmer'],'confusion':['confused-cat','thinking-cat'],'coding':['cat-laptop'],'achievement':['celebrating-programmer'],'unexpected':['shocked-cat']}
@@ -133,13 +135,17 @@ def build_blueprint(doc,store,seed,duration,config,ending_padding=0.0,aligned_wo
             raise ValueError(f'caption timing for item {i} falls outside narration duration')
         text_lower=c.text.lower(); semantic='failure' if any(x in text_lower for x in ('crash','fail','error')) else 'achievement' if any(x in text_lower for x in ('followers','built','progress','success')) else 'future' if any(x in text_lower for x in ('next chapter','2027')) else 'coding' if any(x in text_lower for x in ('code','python','java','rust','programming','computer','database')) else 'learning' if any(x in text_lower for x in ('learn','tutorial','curiosity')) else 'intro' if i==0 else 'confusion' if 'curiosity' in text_lower else 'coding'
         from .schemas import KeywordStyle
-        raw_keywords=list(c.keywords)+[KeywordStyle(text=x) for x in c.highlight]; style=c.style if c.style in styles else ('serif-editorial' if semantic in ('coding','learning') else 'serif-classic'); kw=[k.model_copy(update={'style':('terminal-green' if any(x in k.text.lower() for x in ('code','python','java','rust')) else ('error-red' if any(x in k.text.lower() for x in ('crash','fail')) else k.style))}) for k in raw_keywords]
+        raw_keywords=list(c.keywords)+[KeywordStyle(text=x) for x in c.highlight]; style=c.style if c.style in styles else ('serif-bold' if i%3==1 else 'sans-bold'); kw=[k.model_copy(update={'style':('terminal-green' if any(x in k.text.lower() for x in ('code','python','java','rust')) else ('error-red' if any(x in k.text.lower() for x in ('crash','fail')) else k.style))}) for k in raw_keywords]
         if getattr(c,'background',None):
             bg=store.resolve(c.background,'background')
             if bg is None: raise ValueError(f'caption {i+1} references an unavailable background: {c.background}')
         else:
-            bg=bgs[(i+rng.randrange(len(bgs)))%len(bgs)]
-        if str(bg)==str(prev_bg) and len(bgs)>1: bg=bgs[(i+1)%len(bgs)]
+            if not deck:
+                deck=list(bgs)
+                paper_rng.shuffle(deck)
+            if deck[-1]==prev_bg and len(deck)>1:
+                deck[0],deck[-1]=deck[-1],deck[0]
+            bg=deck.pop()
         prev_bg=bg
         pose = choose(c.text, by_pose, i, last_char)
         char_path = (store.resolve(c.character,'character') if c.character else None) or by_pose[pose]
@@ -186,6 +192,15 @@ def build_blueprint(doc,store,seed,duration,config,ending_padding=0.0,aligned_wo
             phrase_starts.append(min(scene_ef-1,max(phrase_starts[-1]+1,speech_frame)))
         for group_index,(first,last) in enumerate(caption_groups):
             phrase_words=word_items[first:last]
+            if c.style=='auto' and not raw_keywords:
+                # Prefer the punchline. Avoid giving filler words a marker.
+                skip=_LEADING_CONNECTORS | {'the','that','this','was','were','have','had','just','would','could','really','very','you','they','what','with','about','become'}
+                for word in reversed(phrase_words):
+                    token=_norm_token(word['text'])
+                    if token not in skip and (3<=len(token)<=9 or token.isdigit()):
+                        hue=('yellow','pink','green','orange','blue')[(i+group_index)%5]
+                        word.update(style='highlight-'+hue,size_factor=1.15)
+                        break
             phrase_text=c.text[tokens[first].start():tokens[last-1].end()]
             speech_start=min((w['start_frame'] for w in phrase_words),default=sf)
             speech_end=max((w['end_frame'] for w in phrase_words),default=ef)

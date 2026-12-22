@@ -90,6 +90,14 @@ class Typography:
     def font(self,size,style='normal'):
         preferred={'normal':['LibreBaskerville','Baskerville','Georgia','Times'],'highlight':['Caveat','Patrick','Kalam','Permanent','Comic'],'mono':['JetBrains','Consolas','Courier'],'play':['Fredoka','ArialRounded','Comic'],'sans':['Inter','Segoe']}.get(style,['Segoe','Arial'])
         p=next((p for p in self.fonts if any(k.lower() in p.name.lower() for k in preferred)),None)
+        if style in ('headline','editorial'):
+            serif = style == 'editorial'
+            names = [
+                '/System/Library/Fonts/Supplemental/'+('Georgia Bold.ttf' if serif else 'Arial Bold.ttf'),
+                'C:/Windows/Fonts/'+('georgiab.ttf' if serif else 'arialbd.ttf'),
+                '/usr/share/fonts/truetype/dejavu/DejaVu'+('Serif' if serif else 'Sans')+'-Bold.ttf',
+            ]
+            p=next((Path(n) for n in names if Path(n).exists()),p)
         system_names={'serif':['times.ttf','georgiai.ttf','cambria.ttf'],'mono':['consola.ttf','cour.ttf'],'hand':['segoepr.ttf','comic.ttf'],'play':['segoeuib.ttf','arial.ttf'],'sans':['segoeui.ttf','arial.ttf']}.get(style,['segoeui.ttf','arial.ttf'])
         system=next((Path('C:/Windows/Fonts')/n for n in system_names if (Path('C:/Windows/Fonts')/n).exists()),None)
         if not system:
@@ -99,7 +107,9 @@ class Typography:
         key=(str(p or system),int(size))
         if key not in self.cache:
             try: self.cache[key]=ImageFont.truetype(str(p or system),int(size))
-            except OSError: self.cache[key]=ImageFont.load_default()
+            except OSError:
+                try: self.cache[key]=ImageFont.load_default(size=int(size))
+                except TypeError: self.cache[key]=ImageFont.load_default()
         return self.cache[key]
     def highlights(self,text,terms):
         if not terms: terms=[w for w in re.findall(r"[A-Za-z][A-Za-z'-]{4,}",text)[:1]]
@@ -133,7 +143,9 @@ class Typography:
         return im
     def style_font(self,style_id,size=None):
         spec=self.styles.get(style_id,self.styles['serif-classic']); size=size or spec['font_size']; family=spec.get('font_family','serif')
-        if style_id.startswith('handwritten'): family='hand'
+        if style_id=='sans-bold' or style_id.startswith('highlight-'): family='headline'
+        elif style_id=='serif-bold': family='editorial'
+        elif style_id.startswith('handwritten'): family='hand'
         elif family=='play': family='sans'
         elif family not in ('serif','sans','mono'): family='serif'
         return self.font(size,family)
