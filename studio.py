@@ -98,7 +98,7 @@ class Studio:
                 bp = json.loads(plan.read_text())
                 plan_info = {'scenes': len(bp['scenes']), 'duration':bp['video']['duration'], 'alignment':bp.get('alignment',{}).get('mode','unknown'), 'seed':bp.get('seed')}
             audio = self.root/'assets/voice/voice.mp3'
-            return {'job': dict(self.job), 'logs':list(self.log), 'poses':[p for p in self.poses if (self.root/'assets/me'/f'{p}.png').exists()], 'audio': audio.is_file(), 'script':script, 'plan':plan_info, 'preview':(self.root/'output/preview.mp4').is_file(), 'render':(self.root/'output/reel.mp4').is_file(), 'ffmpeg':bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))}
+            return {'automatic':(self.root/'output/automatic.mp4').is_file(), 'job': dict(self.job), 'logs':list(self.log), 'poses':[p for p in self.poses if (self.root/'assets/me'/f'{p}.png').exists()], 'audio': audio.is_file(), 'script':script, 'plan':plan_info, 'preview':(self.root/'output/preview.mp4').is_file(), 'render':(self.root/'output/reel.mp4').is_file(), 'ffmpeg':bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))}
 
     def start_job(self, data: JobInput):
         with self.lock:
@@ -219,6 +219,19 @@ def create_app(data_dir: Path | None = None, *, testing: bool = False):
             return {'duration':duration}
         finally: temporary.unlink(missing_ok=True)
 
+    @app.post('/api/expressions')
+    def expressions(data: ScriptInput):
+        from reela.expressions import choose
+        import re
+        lines = [line.strip() for line in re.split(r'\n+|(?<=[.!?])\s+',data.text) if line.strip()]
+        if len(lines)>120:
+            raise HTTPException(400,'Use at most 120 lines.')
+        available = set(studio.state()['poses'])
+        result = []
+        for i, line in enumerate(lines):
+            result.append(choose(line, available, i, result[-1] if result else None))
+        return result
+
     @app.post('/api/script')
     def save_script(data: ScriptInput):
         lines=[line.strip() for line in data.text.splitlines() if line.strip()]
@@ -233,6 +246,25 @@ def create_app(data_dir: Path | None = None, *, testing: bool = False):
             studio.replace(temp,target)
         return {'saved':len(lines)}
 
+    @app.post('/api/automatic')
+    def automatic(data: ScriptInput):
+        import re
+        lines = [line.strip() for line in re.split(r'\n+|(?<=[.!?])\s+',data.text) if line.strip()]
+        if not 1 <= len(lines) <= 120:
+            raise HTTPException(400,'Use 1–120 sentences.')
+        with studio.lock:
+            studio.check_idle()
+            if not studio.state()['poses']:
+                raise HTTPException(400,'Import at least one character first.')
+            doc = VoiceDocument(title=data.title,seed=data.seed,profile=data.profile,
+                                sentences=[{'text':line} for line in lines])
+            (studio.root/'automatic.json').write_text(doc.model_dump_json(exclude_none=True))
+            studio.log.clear()
+            studio.job={'status':'running','mode':'automatic','message':'Generating your video…'}
+            cmd=[sys.executable,'-u',str(SOURCE/'automatic.py')]
+            threading.Thread(target=studio.run_job,args=('automatic',[cmd]),daemon=True).start()
+        return {'started':True}
+
     @app.post('/api/job')
     def job(data: JobInput): return studio.start_job(data)
 
@@ -245,7 +277,7 @@ def create_app(data_dir: Path | None = None, *, testing: bool = False):
 
     @app.get('/api/output/{kind}')
     def output(kind:str):
-        names={'preview':'output/preview.mp4','render':'output/reel.mp4','plan':'reel.json'}
+        names={'automatic':'output/automatic.mp4','preview':'output/preview.mp4','render':'output/reel.mp4','plan':'reel.json'}
         if kind not in names: raise HTTPException(404)
         p=studio.root/names[kind]
         if not p.is_file(): raise HTTPException(404,'Output not generated yet.')

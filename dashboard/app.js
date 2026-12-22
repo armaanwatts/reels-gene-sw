@@ -13,7 +13,8 @@ for(const pose of next.poses){
    $('pose').add(new Option(pose.replaceAll('-',' '),pose));
  }
 }
-const busy=current.job.status==='running';$('systemStatus').textContent=current.ffmpeg?'Engine available':'FFmpeg missing';$('poseCount').textContent=`${current.poses.length} ${current.poses.length===1?'pose':'poses'}`;$('audioStatus').textContent=current.audio?'Narration uploaded':'No narration uploaded';if(first&&current.script){$('title').value=current.script.title;$('script').value=current.script.sentences.map(x=>x.text).join('\n');$('profile').value=current.script.profile;$('seed').value=current.script.seed??42;}first=false;if(changed)character();$('jobStatus').textContent=current.job.message;$('jobStatus').style.color=current.job.status==='error'?'#eaa2a2':current.job.status==='done'?'#d2f28a':'';$('log').textContent=current.logs.join('\n')||'No activity yet.';$('planInfo').textContent=current.plan?`${current.plan.scenes} scenes · ${current.plan.duration.toFixed(1)} seconds · ${current.plan.alignment}`:'No plan generated';const enabled=current.ffmpeg&&!busy&&!pending;$('planButton').disabled=!enabled||!current.audio||!current.script||!current.poses.length||dirty;$('previewButton').disabled=!enabled||!current.plan||dirty;$('renderButton').disabled=!enabled||!current.plan||dirty;$('saveScript').disabled=busy||pending;for(const id of ['characterFile','audioFile'])$(id).disabled=busy||pending;const kind=current.render?'render':current.preview?'preview':'';const videoKey=kind+(current.job.status==='done'?current.job.message:'');if(kind&&videoKey!==lastVideo){const video=document.createElement('video');video.controls=true;video.playsInline=true;video.src='/api/output/'+kind+'?v='+Date.now();$('videoFrame').replaceChildren(video);lastVideo=videoKey;}else if(!kind&&lastVideo){const text=document.createElement('div');text.className='preview-placeholder';text.textContent='Your reel appears here';$('videoFrame').replaceChildren(text);lastVideo='';}$('downloads').replaceChildren();if(current.plan)addLink('Download blueprint','/api/output/plan');if(current.preview)addLink('Download preview','/api/output/preview');if(current.render)addLink('Download HD reel','/api/output/render');}catch(error){$('systemStatus').textContent='Engine unreachable';}}
+const busy=current.job.status==='running';$('systemStatus').textContent=current.ffmpeg?'Engine available':'FFmpeg missing';$('poseCount').textContent=`${current.poses.length} ${current.poses.length===1?'pose':'poses'}`;$('audioStatus').textContent=current.audio?'Narration uploaded':'No narration uploaded';if(first&&current.script){$('title').value=current.script.title;$('script').value=current.script.sentences.map(x=>x.text).join('\n');$('profile').value=current.script.profile;$('seed').value=current.script.seed??42;}first=false;if(changed){character();scheduleMatches()}$('jobStatus').textContent=current.job.message;$('jobStatus').style.color=current.job.status==='error'?'#eaa2a2':current.job.status==='done'?'#d2f28a':'';$('log').textContent=current.logs.join('\n')||'No activity yet.';$('planInfo').textContent=current.plan?`${current.plan.scenes} scenes · ${current.plan.duration.toFixed(1)} seconds · ${current.plan.alignment}`:'No plan generated';const enabled=current.ffmpeg&&!busy&&!pending;$('planButton').disabled=!enabled||!current.audio||!current.script||!current.poses.length||dirty;$('previewButton').disabled=!enabled||!current.plan||dirty;$('renderButton').disabled=!enabled||!current.plan||dirty;$('saveScript').disabled=busy||pending;for(const id of ['characterFile','audioFile'])$(id).disabled=busy||pending;$('autoVideo').disabled=busy||pending||!current.poses.length||!current.ffmpeg;
+const kind=current.automatic&&(!current.job.mode||current.job.mode==='automatic')?'automatic':current.render?'render':current.preview?'preview':'';const videoKey=kind+(current.job.status==='done'?current.job.message:'');if(kind&&videoKey!==lastVideo){const video=document.createElement('video');video.controls=true;video.playsInline=true;video.src='/api/output/'+kind+'?v='+Date.now();$('videoFrame').replaceChildren(video);lastVideo=videoKey;}else if(!kind&&lastVideo){const text=document.createElement('div');text.className='preview-placeholder';text.textContent='Your reel appears here';$('videoFrame').replaceChildren(text);lastVideo='';}$('downloads').replaceChildren();if(current.automatic)addLink('Download latest automatic MP4','/api/output/automatic');if(current.plan)addLink('Download blueprint','/api/output/plan');if(current.preview)addLink('Download preview','/api/output/preview');if(current.render)addLink('Download HD reel','/api/output/render');}catch(error){$('systemStatus').textContent='Engine unreachable';}}
 async function action(fn){if(pending)return;pending=true;await refresh();try{await fn()}catch(error){toast(error.message,true)}finally{pending=false;await refresh()}}
 $('pose').onchange=character;
 for(const id of ['title','script','profile','seed'])$(id).addEventListener('input',()=>{dirty=true;refresh()});
@@ -21,4 +22,30 @@ $('characterFile').onchange=()=>action(async()=>{const file=$('characterFile').f
 $('audioFile').onchange=()=>action(async()=>{const file=$('audioFile').files[0];if(!file)return;const data=new FormData();data.append('upload',file);const res=await api('/api/audio',data);toast('Narration saved · '+res.duration.toFixed(1)+'s');$('audioFile').value=''});
 $('saveScript').onclick=()=>action(async()=>{const result=await api('/api/script',{title:$('title').value,text:$('script').value,seed:Number($('seed').value),profile:$('profile').value});dirty=false;toast('Saved '+result.saved+' spoken beats.')});
 for(const [id,mode] of [['planButton','plan'],['previewButton','preview'],['renderButton','render']])$(id).onclick=()=>action(async()=>{await api('/api/job',{mode,approximate:$('approximate').checked});toast(mode==='plan'?'Planning started. First-time alignment may download a model.':'Render started. Keep the engine running.')});
+$('autoVideo').onclick=()=>action(async()=>{
+ const text=$('script').value.trim();
+ if(!text)throw new Error('Enter your script first.');
+ await api('/api/automatic',{text,title:$('title').value.trim()||'My reel',profile:$('profile').value,seed:Number($('seed').value)});
+ toast('Started. See Activity for rendering details.');
+});
+let timer, revision=0;
+function scheduleMatches(){
+ const version=++revision, text=$('script').value, box=$('matches');
+ clearTimeout(timer);
+ box.replaceChildren();
+ if(!text.trim())return;
+ timer=setTimeout(async()=>{
+  try{
+   const lines=text.split(/\n+|(?<=[.!?])\s+/).map(x=>x.trim()).filter(Boolean);
+   const picks=await api('/api/expressions',{title:'Preview',text});
+   if(version!==revision)return;
+   picks.forEach((pose,i)=>{
+    const row=document.createElement('div'), label=document.createElement('b');
+    label.textContent=pose?pose.replaceAll('-',' '):'Add a pose';
+    row.append(lines[i],label);box.append(row);
+   });
+  }catch(e){if(version===revision)box.textContent=e.message}
+ },300);
+}
+$('script').addEventListener('input',scheduleMatches);
 refresh();setInterval(refresh,2000);

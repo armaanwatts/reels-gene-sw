@@ -3,6 +3,7 @@ import hashlib,random,math
 import re
 from pathlib import Path
 from .planner import semantics
+from .expressions import choose
 from .typography_registry import registry
 from .animations import ANIMATION_NAMES
 from .contrast import resolve_color
@@ -100,32 +101,12 @@ def _words(text,start,end,style,keywords,fps,word_times=None):
         a,b=(word_times[i] if word_times and i<len(word_times) else (start+dur*i/max(1,len(toks)),start+dur*(i+1)/max(1,len(toks))))
         out.append({'text':t,'start_frame':round(a*fps),'end_frame':max(round(a*fps)+1,round(b*fps)),'style':chosen[i] or style})
     return out
-def pose_choices(text, chars, fallback):
-    words = ' ' + ' '.join(re.findall(r'[a-z0-9]+', text.lower())) + ' '
-    aliases = {
-        'exams':['boards','exam'], 'pitching':['pitch','pitched','investors'],
-        'funding':['fundraising','raised money'], 'award':['won','trophy'],
-        'podcast':['podcasting'], 'filming':['content creation','vlogging'],
-        'study':['studying','school'], 'travel':['abroad','london'],
-        'coding-laptop':['coding','programming'], 'idea':['ideas'],
-        'debate':['debates','public speaking'], 'launch':['launched'],
-        'thinking':['wondered'], 'graduation':['graduated'],
-    }
-    matches = []
-    for path in chars:
-        pose = path.stem
-        phrases = [pose.replace('-', ' '), *aliases.get(pose, [])]
-        for phrase in phrases:
-            if phrase not in ('no','yes','profile') and f' {phrase} ' in words:
-                matches.append((-len(phrase),pose))
-    return [name for _,name in sorted(matches)] + fallback
-
 def build_blueprint(doc,store,seed,duration,config,ending_padding=0.0,aligned_words=None,alignment_mode='approximate',alignment_warnings=None,sentence_timings=None):
     if duration <= 0: raise ValueError('narration duration must be positive')
     if ending_padding < 0: raise ValueError('ending_padding must be non-negative')
     rng=random.Random(seed); captions=doc.normalized_captions(); scenes=[]; bgs=store.paths('background'); chars=store.paths('character'); styles=registry(); fps=config.fps
     if not bgs or not chars: raise ValueError('background and character assets are required')
-    char_map={'intro':['portrait','standing-confident'],'coding':['coding-laptop','working-desktop'],'failure':['frustrated','facepalm'],'achievement':['celebrating','smiling'],'future':['walking','pointing-up'],'learning':['sitting','thinking'],'confusion':['confused','thinking']}
+    by_pose = {p.stem:p for p in chars}
     meme_map={'failure':['broken-computer-reaction','frustrated-programmer'],'confusion':['confused-cat','thinking-cat'],'coding':['cat-laptop'],'achievement':['celebrating-programmer'],'unexpected':['shocked-cat']}
     last_char=None
     step=duration/max(1,len(captions)); prev_bg=None
@@ -159,7 +140,10 @@ def build_blueprint(doc,store,seed,duration,config,ending_padding=0.0,aligned_wo
         else:
             bg=bgs[(i+rng.randrange(len(bgs)))%len(bgs)]
         if str(bg)==str(prev_bg) and len(bgs)>1: bg=bgs[(i+1)%len(bgs)]
-        prev_bg=bg; preferred=[c.character] if getattr(c,'character',None) else pose_choices(c.text, chars, char_map.get(semantic,['standing','standing-casual'])); char_path=next((store.resolve(n,'character') for n in preferred if store.resolve(n,'character') and str(store.resolve(n,'character'))!=str(last_char)),store.resolve(preferred[0],'character') or chars[i%len(chars)]); last_char=char_path
+        prev_bg=bg
+        pose = choose(c.text, by_pose, i, last_char)
+        char_path = (store.resolve(c.character,'character') if c.character else None) or by_pose[pose]
+        last_char = char_path.stem
         sticker_names=list(getattr(c,'stickers',[]) or []) or [x for x in tags if store.resolve(x,'sticker')]; sticker_names=sticker_names[:2]
         sticker_paths=[]
         for sticker_name in sticker_names:

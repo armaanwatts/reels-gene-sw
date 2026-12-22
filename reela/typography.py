@@ -92,6 +92,10 @@ class Typography:
         p=next((p for p in self.fonts if any(k.lower() in p.name.lower() for k in preferred)),None)
         system_names={'serif':['times.ttf','georgiai.ttf','cambria.ttf'],'mono':['consola.ttf','cour.ttf'],'hand':['segoepr.ttf','comic.ttf'],'play':['segoeuib.ttf','arial.ttf'],'sans':['segoeui.ttf','arial.ttf']}.get(style,['segoeui.ttf','arial.ttf'])
         system=next((Path('C:/Windows/Fonts')/n for n in system_names if (Path('C:/Windows/Fonts')/n).exists()),None)
+        if not system:
+            family={'serif':'Georgia','mono':'Courier New'}.get(style,'Arial')
+            mac=Path('/System/Library/Fonts/Supplemental')/(family+'.ttf')
+            if mac.exists(): system=mac
         key=(str(p or system),int(size))
         if key not in self.cache:
             try: self.cache[key]=ImageFont.truetype(str(p or system),int(size))
