@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import wave
 import os
 import shutil
 import subprocess
@@ -334,7 +335,6 @@ def create_app(data_dir: Path | None = None, *, testing: bool = False):
             try:
                 subprocess.run(['ffmpeg','-v','error','-protocol_whitelist','file','-i',str(src),
                                 '-vn','-ac','1','-ar','24000','-t','31',str(wav)],check=True,timeout=30)
-                import wave
                 with wave.open(str(wav)) as audio:
                     duration=audio.getnframes()/audio.getframerate()
             except (subprocess.SubprocessError,OSError,wave.Error) as exc:

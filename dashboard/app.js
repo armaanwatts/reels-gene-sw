@@ -66,7 +66,7 @@ $('saveVoice').onclick=()=>action(async()=>{
  const data=new FormData();
  const sample=recordedSample||$('sample').files[0];
  if(!sample||!$('words').value.trim())throw Error('Record or choose a sample and enter its exact transcript first.');
- data.append('upload',sample,'voice-sample.webm');data.append('transcript',$('words').value);
+ data.append('upload',sample,sample.name||'voice-sample.webm');data.append('transcript',$('words').value);
  await api('/api/voice',data);$('sample').value='';recordedSample=null;$('words').value='';
  await voiceStatus();toast('Saved as default. Try Preview voice.');
 });
