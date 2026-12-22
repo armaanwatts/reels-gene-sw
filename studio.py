@@ -56,6 +56,8 @@ class Studio:
                 shutil.copy2(SOURCE/name, target)
         (self.root/'output').mkdir(exist_ok=True)
         (self.root/'library').mkdir(exist_ok=True)
+        if (self.root/'output'/'automatic.mp4').is_file() and not any((self.root/'library').glob('*/project.json')):
+            self.archive_video('automatic')
         (self.root/'backups').mkdir(exist_ok=True)
         self.lock = threading.RLock()
         self.log = deque(maxlen=100)
