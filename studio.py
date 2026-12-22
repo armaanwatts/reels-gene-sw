@@ -57,6 +57,10 @@ class Studio:
     def command(self, *args: str) -> list[str]:
         return [sys.executable, '-u', str(SOURCE/'main.py'), *args]
 
+    @property
+    def poses(self):
+        return tuple(dict.fromkeys([*POSES, *sorted(p.stem for p in (self.root/'assets/me').glob('*.png') if p.stem.replace('-', '').isalpha())]))
+
     def refresh_manifest(self):
         subprocess.run([sys.executable, str(SOURCE/'scripts/build_manifest.py'), '--root', str(self.root)], check=True, capture_output=True, text=True)
 
@@ -94,7 +98,7 @@ class Studio:
                 bp = json.loads(plan.read_text())
                 plan_info = {'scenes': len(bp['scenes']), 'duration':bp['video']['duration'], 'alignment':bp.get('alignment',{}).get('mode','unknown'), 'seed':bp.get('seed')}
             audio = self.root/'assets/voice/voice.mp3'
-            return {'job': dict(self.job), 'logs':list(self.log), 'poses':[p for p in POSES if (self.root/'assets/me'/f'{p}.png').exists()], 'audio': audio.is_file(), 'script':script, 'plan':plan_info, 'preview':(self.root/'output/preview.mp4').is_file(), 'render':(self.root/'output/reel.mp4').is_file(), 'ffmpeg':bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))}
+            return {'job': dict(self.job), 'logs':list(self.log), 'poses':[p for p in self.poses if (self.root/'assets/me'/f'{p}.png').exists()], 'audio': audio.is_file(), 'script':script, 'plan':plan_info, 'preview':(self.root/'output/preview.mp4').is_file(), 'render':(self.root/'output/reel.mp4').is_file(), 'ffmpeg':bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))}
 
     def start_job(self, data: JobInput):
         with self.lock:
@@ -181,7 +185,7 @@ def create_app(data_dir: Path | None = None, *, testing: bool = False):
 
     @app.post('/api/character/{pose}')
     async def character(pose: str, upload: UploadFile=File(...)):
-        if pose not in POSES: raise HTTPException(400,'Unknown character pose.')
+        if pose not in studio.poses: raise HTTPException(400,'Unknown character pose.')
         temporary=studio.root/'assets/me'/f'.{uuid.uuid4().hex}.tmp'
         try:
             await receive(upload,temporary,MAX_PNG)
@@ -234,7 +238,7 @@ def create_app(data_dir: Path | None = None, *, testing: bool = False):
 
     @app.get('/api/character/{pose}')
     def character_preview(pose:str):
-        if pose not in POSES: raise HTTPException(404)
+        if pose not in studio.poses: raise HTTPException(404)
         p=studio.root/'assets/me'/f'{pose}.png'
         if not p.is_file(): raise HTTPException(404)
         return FileResponse(p,media_type='image/png')
