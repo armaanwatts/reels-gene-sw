@@ -241,6 +241,25 @@ def create_app(data_dir: Path | None = None, *, testing: bool = False):
             return {'saved':pose}
         finally: temporary.unlink(missing_ok=True)
 
+    @app.post('/api/company')
+    async def company(upload: UploadFile=File(...)):
+        original=Path(upload.filename or 'company-cutout.png')
+        if original.suffix.lower()!='.png': raise HTTPException(400,'Company cutouts must be transparent PNG files.')
+        slug=re.sub(r'[^a-z0-9]+','-',original.stem.lower()).strip('-') or 'company'
+        target=studio.root/'assets/stickers'/f'company-{slug}.png'
+        temporary=target.with_name('.'+uuid.uuid4().hex+'.png')
+        try:
+            await receive(upload,temporary,MAX_PNG)
+            try:
+                with Image.open(temporary) as im:
+                    if im.format!='PNG' or 'A' not in im.getbands() or im.width*im.height>16_000_000: raise ValueError('Use a transparent RGBA PNG, no larger than 16 megapixels.')
+                    if im.getchannel('A').getextrema()[1]==0: raise ValueError('The company cutout is empty.')
+                    im.load()
+            except (ValueError,OSError,Image.DecompressionBombError) as exc: raise HTTPException(400,str(exc)) from exc
+            with studio.lock:
+                studio.check_idle(); studio.replace(temporary,target); studio.refresh_manifest()
+            return {'saved':target.name}
+        finally: temporary.unlink(missing_ok=True)
     @app.post('/api/audio')
     async def audio(upload: UploadFile=File(...)):
         temporary=studio.root/'assets/voice'/f'.{uuid.uuid4().hex}.mp3'

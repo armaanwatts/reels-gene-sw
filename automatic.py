@@ -54,7 +54,7 @@ def generate(base):
         from reela.planner import semantics
         available={p.stem for p in (root/'assets/me').glob('*.png')}
         previous=None
-        feedback=str(doc.get('feedback','')).lower()
+        feedback=str(doc.get('feedback','')).lower(); company_assets=sorted((root/'assets/stickers').glob('company-*.png'))
         props={'pitching':'briefcase','worried':'warning-sign','confused':'question-marks',
                'thinking':'brain','celebrating':'trophy','shocked':'exclamation-marks',
                'podcast':'microphone','exams':'books','launch':'rocket','idea':'light-bulb',
@@ -71,7 +71,7 @@ def generate(base):
             for candidate in opts:
                 if candidate and candidate not in sticker_candidates and (root/'assets/stickers'/f'{candidate}.png').exists():
                     sticker_candidates.append(candidate)
-            s['stickers']=[] if 'no sticker' in feedback else sticker_candidates[:2 if 'more sticker' in feedback else 1]
+            if company_assets and any(word in (s['text']+' '+feedback).lower() for word in ('company','brand','product','corporate','logo','business')): sticker_candidates.insert(0, company_assets[i % len(company_assets)].stem); s['stickers']=[] if 'no sticker' in feedback else sticker_candidates[:2 if 'more sticker' in feedback else 1]
             effect_map={'celebrating':'success-chime','trophy-picking':'level-complete','money-counting':'coin','frustrated':'error-buzz','shocked':'impact-cinematic-hit','crying':'sad-trombone','nervous-sweaty':'countdown-beeps','walking':'whoosh-fast','pointing-up':'uplifter'}
             wanted=effect_map.get(pose)
             available_sfx=[p.stem for p in (root/'assets/sfx').rglob('*') if p.is_file()]
